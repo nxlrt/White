@@ -15,6 +15,7 @@ import com.example.domain.WorldMap
 import com.google.android.filament.Camera
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
+import com.google.android.filament.IndirectLight
 import com.google.android.filament.LightManager
 import com.google.android.filament.Renderer
 import com.google.android.filament.Scene
@@ -97,6 +98,10 @@ class WhiteVoidSceneController(
     private val cameraEntity: Int = EntityManager.get().create()
     private val camera: Camera = engine.createCamera(cameraEntity)
     private val skybox: Skybox = Skybox.Builder().color(1f, 1f, 1f, 1f).build(engine)
+    private val indirectLight: IndirectLight = IndirectLight.Builder()
+        .irradiance(1, floatArrayOf(0.95f, 0.95f, 0.95f))
+        .intensity(42_000f)
+        .build(engine)
     private val keyLightEntity: Int = EntityManager.get().create()
     private val fillLightEntity: Int = EntityManager.get().create()
 
@@ -192,6 +197,7 @@ class WhiteVoidSceneController(
 
     init {
         scene.skybox = skybox
+        scene.indirectLight = indirectLight
         view.scene = scene
         view.camera = camera
         view.isPostProcessingEnabled = false
@@ -204,16 +210,16 @@ class WhiteVoidSceneController(
 
         LightManager.Builder(LightManager.Type.DIRECTIONAL)
             .color(1.0f, 0.99f, 0.98f)
-            .intensity(94_000f)
-            .direction(0.35f, -0.82f, -0.45f)
+            .intensity(82_000f)
+            .direction(0.35f, -0.52f, -0.78f)
             .castShadows(false)
             .build(engine, keyLightEntity)
         scene.addEntity(keyLightEntity)
 
         LightManager.Builder(LightManager.Type.DIRECTIONAL)
-            .color(0.97f, 0.98f, 1.0f)
-            .intensity(60_000f)
-            .direction(-0.45f, 0.35f, 0.65f)
+            .color(0.98f, 0.99f, 1.0f)
+            .intensity(46_000f)
+            .direction(-0.45f, -0.25f, 0.85f)
             .castShadows(false)
             .build(engine, fillLightEntity)
         scene.addEntity(fillLightEntity)
@@ -287,6 +293,7 @@ class WhiteVoidSceneController(
         EntityManager.get().destroy(fillLightEntity)
         EntityManager.get().destroy(cameraEntity)
         engine.destroySkybox(skybox)
+        engine.destroyIndirectLight(indirectLight)
         assetLoader.destroy()
         resourceLoader.destroy()
         materialProvider.destroy()

@@ -14,6 +14,7 @@ import com.example.domain.CompanionMood
 import com.example.domain.MemorySource
 import com.example.domain.WorldMap
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
@@ -56,7 +57,16 @@ class CompanionAiRepository(private val context: Context) {
         initRemoteConfig()
     }
 
+    private fun isFirebaseReady(): Boolean {
+        return try {
+            FirebaseApp.getApps(context).isNotEmpty()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun initRemoteConfig() {
+        if (!isFirebaseReady()) return
         try {
             val rc = Firebase.remoteConfig
             rc.setConfigSettingsAsync(remoteConfigSettings {
@@ -174,7 +184,7 @@ class CompanionAiRepository(private val context: Context) {
         energy: Float,
         warmth: Float
     ): CompanionBrainDecision {
-        if (!isNetworkAvailable()) {
+        if (!isFirebaseReady() || !isNetworkAvailable()) {
             return offlineDecision(activeMap, nearbyObjects, userMessage, AiConnectionStatus.Offline)
         }
 
@@ -249,7 +259,7 @@ class CompanionAiRepository(private val context: Context) {
             .joinToString("; ") { MemoryRepository.sanitizeText(it.text, 48) }
             .ifBlank { "Shared quiet moments together." }
 
-        if (!isNetworkAvailable()) {
+        if (!isFirebaseReady() || !isNetworkAvailable()) {
             val key = "chat_note_${turns.first().id}"
             return Triple(key, "Shared Talk", MemoryRepository.sanitizeText(fallbackSummary, 100))
         }

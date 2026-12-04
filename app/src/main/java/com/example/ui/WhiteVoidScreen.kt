@@ -186,13 +186,13 @@ fun WhiteVoidScreen(
             isThinking = state.isThinking
         )
 
-        // 3. Minimal floating top HUD (Map Switcher + Mind + Spawn + Settings)
+        // 3. Minimal floating top HUD (Map Switcher + Follow + Mind + Spawn + Settings)
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
@@ -215,11 +215,13 @@ fun WhiteVoidScreen(
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier
+                        .weight(1f, fill = false)
+                        .padding(end = 8.dp)
                         .heightIn(min = 48.dp)
                         .testTag("map_switcher_button")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -233,18 +235,22 @@ fun WhiteVoidScreen(
                             Text(
                                 text = state.profile.activeMap.displayName,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Tap for ${nextMap.displayName}",
+                                text = if (nextMap == WorldMap.MAIN_ROOM) "To Room" else "To Void",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     HudCircleButton(
                         icon = Icons.Outlined.CenterFocusStrong,
                         badge = null,
