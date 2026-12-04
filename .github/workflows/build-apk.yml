@@ -35,9 +35,9 @@ jobs:
           set +o pipefail
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
 
-      - name: Create debug keystore
+      - name: Create signing keystores
         run: |
-          if [ ! -f debug.keystore ]; then
+          if [ ! -s debug.keystore ]; then
             if [ -s debug.keystore.base64 ]; then
               base64 -di debug.keystore.base64 > debug.keystore || rm -f debug.keystore
             fi
@@ -48,6 +48,12 @@ jobs:
               -alias androiddebugkey -keyalg RSA -keysize 2048 \
               -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
+          if [ ! -s my-upload-key.jks ]; then
+            keytool -genkeypair -v -keystore my-upload-key.jks \
+              -storepass android -keypass android \
+              -alias upload -keyalg RSA -keysize 2048 \
+              -validity 10000 -dname "CN=WhiteVoid,O=Android,C=US"
+          fi
 
       - name: Restore Google Services config if secret provided
         env:
@@ -57,13 +63,17 @@ jobs:
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
           fi
 
-      - name: Build Debug APK
+      - name: Build Release APK
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: android
+          KEY_PASSWORD: android
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon
+          ./gradlew :app:assembleRelease --no-daemon
 
       - name: Prepare APK file
-        run: cp app/build/outputs/apk/debug/app-debug.apk WhiteVoid.apk
+        run: cp app/build/outputs/apk/release/app-release.apk WhiteVoid.apk
 
       - name: Upload WhiteVoid APK Artifact
         uses: actions/upload-artifact@v4

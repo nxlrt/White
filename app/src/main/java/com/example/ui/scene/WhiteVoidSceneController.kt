@@ -100,7 +100,7 @@ class WhiteVoidSceneController(
     private val skybox: Skybox = Skybox.Builder().color(1f, 1f, 1f, 1f).build(engine)
     private val indirectLight: IndirectLight = IndirectLight.Builder()
         .irradiance(1, floatArrayOf(0.95f, 0.95f, 0.95f))
-        .intensity(42_000f)
+        .intensity(22_000f)
         .build(engine)
     private val keyLightEntity: Int = EntityManager.get().create()
     private val fillLightEntity: Int = EntityManager.get().create()
@@ -210,7 +210,7 @@ class WhiteVoidSceneController(
 
         LightManager.Builder(LightManager.Type.DIRECTIONAL)
             .color(1.0f, 0.99f, 0.98f)
-            .intensity(82_000f)
+            .intensity(54_000f)
             .direction(0.35f, -0.52f, -0.78f)
             .castShadows(false)
             .build(engine, keyLightEntity)
@@ -218,7 +218,7 @@ class WhiteVoidSceneController(
 
         LightManager.Builder(LightManager.Type.DIRECTIONAL)
             .color(0.98f, 0.99f, 1.0f)
-            .intensity(46_000f)
+            .intensity(28_000f)
             .direction(-0.45f, -0.25f, 0.85f)
             .castShadows(false)
             .build(engine, fillLightEntity)
