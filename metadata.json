@@ -1,0 +1,6 @@
+{
+  "name": "White Void",
+  "description": "A pure-white blank-slate 3D chibi AI companion simulation where she learns through conversation, gifts, and shared objects.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

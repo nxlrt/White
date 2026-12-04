@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">White Void</string>
+    <string name="hint_say_something">Say something to her…</string>
+    <string name="cd_send_message">Send message</string>
+    <string name="cd_toggle_history">Toggle conversation history</string>
+    <string name="cd_switch_map">Switch world map</string>
+    <string name="cd_open_mind">Open learned mind</string>
+    <string name="cd_open_spawn">Spawn object</string>
+    <string name="cd_toggle_camera_follow">Toggle camera follow and recenter</string>
+    <string name="cd_open_settings">Open audio and model settings</string>
+    <string name="gemini_privacy_note">Conversations and nearby object notes are sent to Gemini to help her learn.</string>
+    <string name="action_clear_memory">Clear Memory</string>
+    <string name="confirm_clear_title">Reset to Blank Slate?</string>
+    <string name="confirm_clear_body">This erases all learned concepts, dialogue history, and spawned items so she starts fresh.</string>
+    <string name="action_reset">Reset</string>
+    <string name="action_cancel">Cancel</string>
+</resources>
