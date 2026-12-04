@@ -82,4 +82,14 @@ class WhiteVoidLogicTest {
         assertEquals("apple_pie", key1)
         assertEquals(key1, key2)
     }
+
+    @Test
+    fun `gemini api key helper rejects placeholder and keeps real keys`() {
+        assertNull(com.example.data.ai.CompanionAiRepository.normalizeUsableApiKey(""))
+        assertNull(com.example.data.ai.CompanionAiRepository.normalizeUsableApiKey("MY_GEMINI_API_KEY"))
+        assertEquals(
+            "AIzaTestKey123",
+            com.example.data.ai.CompanionAiRepository.normalizeUsableApiKey("  AIzaTestKey123  ")
+        )
+    }
 }
