@@ -60,6 +60,12 @@ data class SimulationUiState(
     val subtitleVisibleLength: Int = 15,
     val isThinking: Boolean = false,
     val aiStatus: AiConnectionStatus = AiConnectionStatus.Online,
+    val customApiKey: String = "",
+    val hasBuiltInApiKey: Boolean = false,
+    val selectedModel: String = CompanionAiRepository.DEFAULT_PRIMARY_MODEL,
+    val availableModels: List<String> = CompanionAiRepository.RECOMMENDED_MODELS,
+    val isFetchingModels: Boolean = false,
+    val aiConfigFeedback: String? = null,
     val glbFeedbackMessage: String? = null,
     val isImportingGlb: Boolean = false
 )
@@ -94,7 +100,15 @@ class SimulationViewModel(application: Application) : AndroidViewModel(applicati
             memoryRepo.ensureInitialized()
             val prof = memoryRepo.getProfileOrDefault()
             syncAudioFromProfile(prof)
-            _uiState.update { it.copy(isReady = true, profile = prof) }
+            _uiState.update {
+                it.copy(
+                    isReady = true,
+                    profile = prof,
+                    customApiKey = aiRepo.getCustomApiKey(),
+                    hasBuiltInApiKey = aiRepo.hasBuiltInApiKey(),
+                    selectedModel = aiRepo.getSelectedModel()
+                )
+            }
             observeDatabase()
             startSimulationTickLoop()
             revealSubtitle(
@@ -516,6 +530,66 @@ class SimulationViewModel(application: Application) : AndroidViewModel(applicati
 
     fun clearGlbFeedback() {
         _uiState.update { it.copy(glbFeedbackMessage = null) }
+    }
+
+    fun saveAiConfig(rawKey: String, rawModel: String) {
+        aiRepo.saveCustomApiKey(rawKey)
+        aiRepo.saveSelectedModel(rawModel)
+        val savedKey = aiRepo.getCustomApiKey()
+        val savedModel = aiRepo.getSelectedModel()
+        _uiState.update { state ->
+            state.copy(
+                customApiKey = savedKey,
+                selectedModel = savedModel,
+                availableModels = (listOf(savedModel) + state.availableModels).distinct(),
+                aiStatus = AiConnectionStatus.Online,
+                aiConfigFeedback = if (savedKey.isNotBlank()) {
+                    "Saved custom key & model ($savedModel)."
+                } else {
+                    "Saved model ($savedModel)."
+                }
+            )
+        }
+    }
+
+    fun clearCustomApiKey() {
+        aiRepo.saveCustomApiKey("")
+        _uiState.update {
+            it.copy(
+                customApiKey = "",
+                aiConfigFeedback = "Cleared custom API key."
+            )
+        }
+    }
+
+    fun fetchModelsFromApi(overrideKey: String?) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isFetchingModels = true, aiConfigFeedback = null) }
+            val result = aiRepo.fetchAvailableModels(overrideKey)
+            result.fold(
+                onSuccess = { models ->
+                    _uiState.update {
+                        it.copy(
+                            isFetchingModels = false,
+                            availableModels = models,
+                            aiConfigFeedback = "Loaded ${models.size} available models."
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            isFetchingModels = false,
+                            aiConfigFeedback = err.localizedMessage ?: "Failed to fetch models."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun clearAiConfigFeedback() {
+        _uiState.update { it.copy(aiConfigFeedback = null) }
     }
 
     fun clearAllMemories() {

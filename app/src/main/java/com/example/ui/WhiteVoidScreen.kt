@@ -478,16 +478,26 @@ fun WhiteVoidScreen(
     if (showSettingsSheet) {
         SettingsAndModelSheet(
             profile = state.profile,
+            customApiKey = state.customApiKey,
+            hasBuiltInApiKey = state.hasBuiltInApiKey,
+            selectedModel = state.selectedModel,
+            availableModels = state.availableModels,
+            isFetchingModels = state.isFetchingModels,
+            aiConfigFeedback = state.aiConfigFeedback,
             isImportingGlb = state.isImportingGlb,
             glbFeedback = state.glbFeedbackMessage,
             onDismiss = {
                 viewModel.clearGlbFeedback()
+                viewModel.clearAiConfigFeedback()
                 showSettingsSheet = false
             },
             onToggleAmbience = { viewModel.toggleAmbience(it) },
             onToggleChirps = { viewModel.toggleChirps(it) },
             onToggleClicks = { viewModel.toggleClicks(it) },
             onToggleMusicBox = { viewModel.toggleMusicBoxManual() },
+            onSaveAiConfig = { key, model -> viewModel.saveAiConfig(key, model) },
+            onClearCustomApiKey = { viewModel.clearCustomApiKey() },
+            onFetchModels = { key -> viewModel.fetchModelsFromApi(key) },
             onPickGlbClick = {
                 glbPicker.launch(arrayOf("model/gltf-binary", "application/octet-stream", "*/*"))
             },

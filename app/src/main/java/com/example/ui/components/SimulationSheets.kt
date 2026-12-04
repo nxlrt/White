@@ -17,23 +17,33 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bed
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FileOpen
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -52,6 +62,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -421,6 +433,12 @@ private fun VitalMeter(label: String, value: Float, modifier: Modifier = Modifie
 @Composable
 fun SettingsAndModelSheet(
     profile: CompanionProfileEntity,
+    customApiKey: String,
+    hasBuiltInApiKey: Boolean,
+    selectedModel: String,
+    availableModels: List<String>,
+    isFetchingModels: Boolean,
+    aiConfigFeedback: String?,
     isImportingGlb: Boolean,
     glbFeedback: String?,
     onDismiss: () -> Unit,
@@ -428,9 +446,16 @@ fun SettingsAndModelSheet(
     onToggleChirps: (Boolean) -> Unit,
     onToggleClicks: (Boolean) -> Unit,
     onToggleMusicBox: () -> Unit,
+    onSaveAiConfig: (String, String) -> Unit,
+    onClearCustomApiKey: () -> Unit,
+    onFetchModels: (String?) -> Unit,
     onPickGlbClick: () -> Unit,
     onRestoreDefaultGlb: () -> Unit
 ) {
+    var apiKeyDraft by remember(customApiKey) { mutableStateOf(customApiKey) }
+    var modelDraft by remember(selectedModel) { mutableStateOf(selectedModel) }
+    var showKeyPlain by remember { mutableStateOf(false) }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
@@ -439,12 +464,13 @@ fun SettingsAndModelSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Simulation Audio & 3D Model",
+                text = "Simulation, AI & 3D Model",
                 style = MaterialTheme.typography.titleMedium
             )
 
@@ -481,6 +507,141 @@ fun SettingsAndModelSheet(
                     }
                 }
             }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+            Text(
+                text = "GEMINI API KEY & MODEL",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            OutlinedTextField(
+                value = apiKeyDraft,
+                onValueChange = { apiKeyDraft = it },
+                label = { Text("Gemini API Key") },
+                placeholder = {
+                    Text(
+                        if (hasBuiltInApiKey) "Using built-in key (optional override)"
+                        else "Paste AIza... key"
+                    )
+                },
+                leadingIcon = { Icon(Icons.Outlined.Key, contentDescription = null) },
+                trailingIcon = {
+                    IconButton(onClick = { showKeyPlain = !showKeyPlain }) {
+                        Icon(
+                            imageVector = if (showKeyPlain) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                            contentDescription = if (showKeyPlain) "Hide API key" else "Show API key"
+                        )
+                    }
+                },
+                visualTransformation = if (showKeyPlain) VisualTransformation.None else PasswordVisualTransformation(),
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("api_key_input")
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = modelDraft,
+                    onValueChange = { modelDraft = it },
+                    label = { Text("Model ID") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("model_id_input")
+                )
+                OutlinedButton(
+                    onClick = { onFetchModels(apiKeyDraft) },
+                    enabled = !isFetchingModels,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier
+                        .height(54.dp)
+                        .testTag("fetch_models_button")
+                ) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = "Fetch available models", modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Fetch")
+                }
+            }
+
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(availableModels) { modelId ->
+                    val isSelected = modelDraft.trim().equals(modelId, ignoreCase = true)
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { modelDraft = modelId },
+                        label = { Text(modelId, style = MaterialTheme.typography.labelSmall) }
+                    )
+                }
+            }
+
+            if (isFetchingModels) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+
+            if (!aiConfigFeedback.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(10.dp))
+                        .padding(10.dp)
+                ) {
+                    Text(
+                        text = aiConfigFeedback,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = { onSaveAiConfig(apiKeyDraft, modelDraft) },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("save_ai_config_button")
+                ) {
+                    Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Save AI")
+                }
+
+                if (customApiKey.isNotBlank() || apiKeyDraft.isNotBlank()) {
+                    OutlinedButton(
+                        onClick = {
+                            apiKeyDraft = ""
+                            onClearCustomApiKey()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("clear_api_key_button")
+                    ) {
+                        Text("Clear Key")
+                    }
+                }
+            }
+
+            Text(
+                text = "Stored privately on this device only. Tap Fetch to list models your key can access.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 

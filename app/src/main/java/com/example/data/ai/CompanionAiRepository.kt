@@ -12,7 +12,6 @@ import com.example.data.local.WorldObjectEntity
 import com.example.domain.AiConnectionStatus
 import com.example.domain.CompanionAction
 import com.example.domain.CompanionMood
-import com.example.domain.MemorySource
 import com.example.domain.WorldMap
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
@@ -54,6 +53,10 @@ data class CompanionBrainDecision(
 
 class CompanionAiRepository(private val context: Context) {
 
+    private val prefs by lazy {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
     private var primaryModelName: String = DEFAULT_PRIMARY_MODEL
     private var fallbackModelName: String = DEFAULT_FALLBACK_MODEL
     private var cachedPrimaryModelKey: String? = null
@@ -65,8 +68,33 @@ class CompanionAiRepository(private val context: Context) {
         initRemoteConfig()
     }
 
-    private fun usableGeminiApiKey(): String? {
-        return normalizeUsableApiKey(BuildConfig.GEMINI_API_KEY)
+    fun getCustomApiKey(): String {
+        return prefs.getString(KEY_CUSTOM_API_KEY, "").orEmpty()
+    }
+
+    fun saveCustomApiKey(rawKey: String) {
+        val cleaned = normalizeUsableApiKey(rawKey) ?: ""
+        prefs.edit().putString(KEY_CUSTOM_API_KEY, cleaned).apply()
+    }
+
+    fun getSelectedModel(): String {
+        val saved = prefs.getString(KEY_SELECTED_MODEL, "").orEmpty().trim()
+        return saved.ifBlank { primaryModelName }
+    }
+
+    fun saveSelectedModel(modelId: String) {
+        val cleaned = normalizeModelId(modelId)
+        prefs.edit().putString(KEY_SELECTED_MODEL, cleaned).apply()
+    }
+
+    fun hasBuiltInApiKey(): Boolean {
+        return normalizeUsableApiKey(BuildConfig.GEMINI_API_KEY) != null
+    }
+
+    private fun usableGeminiApiKey(overrideKey: String? = null): String? {
+        return normalizeUsableApiKey(overrideKey)
+            ?: normalizeUsableApiKey(getCustomApiKey())
+            ?: normalizeUsableApiKey(BuildConfig.GEMINI_API_KEY)
     }
 
     private fun isFirebaseReady(): Boolean {
@@ -149,6 +177,11 @@ class CompanionAiRepository(private val context: Context) {
         }
     }
 
+    private fun supportsThinkingLevelParam(modelName: String): Boolean {
+        val lower = modelName.lowercase()
+        return lower.startsWith("gemini-3") || lower.startsWith("gemini-4")
+    }
+
     private fun buildModel(modelName: String, systemPrompt: Content): GenerativeModel {
         return Firebase.ai.generativeModel(
             modelName = modelName,
@@ -165,10 +198,11 @@ class CompanionAiRepository(private val context: Context) {
     }
 
     private fun getOrCreateModels(): Pair<GenerativeModel, GenerativeModel> {
+        val chosen = getSelectedModel()
         val sys = buildSystemInstruction()
-        if (cachedPrimary == null || cachedPrimaryModelKey != primaryModelName) {
-            cachedPrimary = buildModel(primaryModelName, sys)
-            cachedPrimaryModelKey = primaryModelName
+        if (cachedPrimary == null || cachedPrimaryModelKey != chosen) {
+            cachedPrimary = buildModel(chosen, sys)
+            cachedPrimaryModelKey = chosen
         }
         if (cachedFallback == null || cachedFallbackModelKey != fallbackModelName) {
             cachedFallback = buildModel(fallbackModelName, sys)
@@ -191,6 +225,77 @@ class CompanionAiRepository(private val context: Context) {
 
     private fun buildSystemInstruction(): Content = content {
         text(buildSystemPromptText())
+    }
+
+    suspend fun fetchAvailableModels(overrideKey: String? = null): Result<List<String>> {
+        val apiKey = usableGeminiApiKey(overrideKey)
+            ?: return Result.failure(IllegalStateException("Enter a Gemini API key first."))
+        if (!isNetworkAvailable()) {
+            return Result.failure(IOException("No internet connection."))
+        }
+
+        return withContext(Dispatchers.IO) {
+            try {
+                val conn = (URL("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100")
+                    .openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 12_000
+                    readTimeout = 15_000
+                    setRequestProperty("x-goog-api-key", apiKey)
+                }
+                try {
+                    val code = conn.responseCode
+                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                    val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                    if (code !in 200..299) {
+                        val msg = parseRestErrorMessage(body).ifBlank { "HTTP $code" }
+                        return@withContext Result.failure(IOException(msg))
+                    }
+                    val root = JSONObject(body)
+                    val arr = root.optJSONArray("models") ?: JSONArray()
+                    val found = mutableListOf<String>()
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        val methods = item.optJSONArray("supportedGenerationMethods") ?: continue
+                        var supportsGenerate = false
+                        for (m in 0 until methods.length()) {
+                            if (methods.optString(m) == "generateContent") {
+                                supportsGenerate = true
+                                break
+                            }
+                        }
+                        if (!supportsGenerate) continue
+                        val rawName = item.optString("name").removePrefix("models/").trim()
+                        val lower = rawName.lowercase()
+                        if (rawName.isNotBlank() &&
+                            "gemini" in lower &&
+                            "embedding" !in lower &&
+                            "image" !in lower &&
+                            "tts" !in lower
+                        ) {
+                            found += rawName
+                        }
+                    }
+                    val sorted = found.distinct().sortedWith(
+                        compareByDescending<String> { it.startsWith("gemini-4") }
+                            .thenByDescending { it.startsWith("gemini-3.8") }
+                            .thenByDescending { it.startsWith("gemini-3") }
+                            .thenBy { it }
+                    )
+                    if (sorted.isEmpty()) {
+                        Result.success(RECOMMENDED_MODELS)
+                    } else {
+                        Result.success(sorted)
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
     }
 
     suspend fun respondToInteraction(
@@ -300,11 +405,12 @@ class CompanionAiRepository(private val context: Context) {
         return try {
             val snippet = turns.joinToString("\n") { "${it.speaker}: ${MemoryRepository.sanitizeText(it.text, 90)}" }
             val promptText = "Distill the single most important thing the AI learned from these past lines into a compact concept:\n$snippet"
+            val summaryModel = getSelectedModel().ifBlank { fallbackModelName }
             val rawText = if (apiKey != null) {
                 withTimeout(15_000L) {
-                    callGeminiRestModel(
+                    callGeminiRestWithThinkingFallback(
                         apiKey = apiKey,
-                        modelName = fallbackModelName,
+                        modelName = summaryModel,
                         systemPrompt = null,
                         userPrompt = promptText,
                         responseSchemaJson = buildConsolidationRestSchema(),
@@ -356,13 +462,19 @@ class CompanionAiRepository(private val context: Context) {
         responseSchemaJson: JSONObject,
         maxOutputTokens: Int
     ): String {
-        val candidates = listOf(primaryModelName, fallbackModelName, "gemini-2.5-flash").distinct()
+        val chosen = getSelectedModel()
+        val candidates = listOf(
+            chosen,
+            DEFAULT_PRIMARY_MODEL,
+            "gemini-3.8-flash",
+            DEFAULT_FALLBACK_MODEL
+        ).distinct()
         var lastError: Exception? = null
         for ((index, modelName) in candidates.withIndex()) {
             val timeoutMs = if (index == 0) PRIMARY_TIMEOUT_MS else FALLBACK_TIMEOUT_MS
             try {
                 return withTimeout(timeoutMs) {
-                    callGeminiRestModel(
+                    callGeminiRestWithThinkingFallback(
                         apiKey = apiKey,
                         modelName = modelName,
                         systemPrompt = systemPrompt,
@@ -389,7 +501,7 @@ class CompanionAiRepository(private val context: Context) {
         throw lastError ?: IOException("All Gemini models failed.")
     }
 
-    private suspend fun callGeminiRestModel(
+    private suspend fun callGeminiRestWithThinkingFallback(
         apiKey: String,
         modelName: String,
         systemPrompt: String?,
@@ -397,8 +509,50 @@ class CompanionAiRepository(private val context: Context) {
         responseSchemaJson: JSONObject,
         maxOutputTokens: Int,
         timeoutMs: Long
+    ): String {
+        val useThinking = supportsThinkingLevelParam(modelName)
+        return try {
+            callGeminiRestModel(
+                apiKey = apiKey,
+                modelName = modelName,
+                systemPrompt = systemPrompt,
+                userPrompt = userPrompt,
+                responseSchemaJson = responseSchemaJson,
+                maxOutputTokens = maxOutputTokens,
+                timeoutMs = timeoutMs,
+                includeThinkingConfig = useThinking
+            )
+        } catch (e: GeminiRestHttpException) {
+            val msg = e.message.orEmpty().lowercase()
+            if (useThinking && e.statusCode == 400 && ("thinking" in msg || "unknown name" in msg)) {
+                callGeminiRestModel(
+                    apiKey = apiKey,
+                    modelName = modelName,
+                    systemPrompt = systemPrompt,
+                    userPrompt = userPrompt,
+                    responseSchemaJson = responseSchemaJson,
+                    maxOutputTokens = maxOutputTokens,
+                    timeoutMs = timeoutMs,
+                    includeThinkingConfig = false
+                )
+            } else {
+                throw e
+            }
+        }
+    }
+
+    private suspend fun callGeminiRestModel(
+        apiKey: String,
+        modelName: String,
+        systemPrompt: String?,
+        userPrompt: String,
+        responseSchemaJson: JSONObject,
+        maxOutputTokens: Int,
+        timeoutMs: Long,
+        includeThinkingConfig: Boolean
     ): String = withContext(Dispatchers.IO) {
-        val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$modelName:generateContent"
+        val cleanModel = normalizeModelId(modelName)
+        val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent"
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 12_000
@@ -422,9 +576,9 @@ class CompanionAiRepository(private val context: Context) {
                     put("responseMimeType", "application/json")
                     put("responseSchema", responseSchemaJson)
                     put("maxOutputTokens", maxOutputTokens)
-                    if (!modelName.contains("2.5")) {
+                    if (includeThinkingConfig) {
                         put("thinkingConfig", JSONObject().apply {
-                            put("thinkingLevel", resolveThinkingLevelName(modelName))
+                            put("thinkingLevel", resolveThinkingLevelName(cleanModel))
                         })
                     }
                 })
@@ -787,10 +941,20 @@ class CompanionAiRepository(private val context: Context) {
 
     companion object {
         private const val TAG = "CompanionAiRepo"
+        private const val PREFS_NAME = "white_void_ai_settings"
+        private const val KEY_CUSTOM_API_KEY = "custom_api_key"
+        private const val KEY_SELECTED_MODEL = "selected_model"
+
         private const val RC_PRIMARY_MODEL = "primary_model_name"
         private const val RC_FALLBACK_MODEL = "fallback_model_name"
-        private const val DEFAULT_PRIMARY_MODEL = "gemini-4-hydrogen"
-        private const val DEFAULT_FALLBACK_MODEL = "gemini-3.5-flash-lite"
+        const val DEFAULT_PRIMARY_MODEL = "gemini-4-hydrogen"
+        const val DEFAULT_FALLBACK_MODEL = "gemini-3.5-flash-lite"
+        val RECOMMENDED_MODELS = listOf(
+            "gemini-4-hydrogen",
+            "gemini-3.8-flash",
+            "gemini-3.5-flash-lite",
+            "gemini-4-argon"
+        )
         private const val PRIMARY_TIMEOUT_MS = 25_000L
         private const val FALLBACK_TIMEOUT_MS = 35_000L
 
@@ -808,6 +972,11 @@ class CompanionAiRepository(private val context: Context) {
                 return null
             }
             return trimmed
+        }
+
+        fun normalizeModelId(rawModel: String?): String {
+            val cleaned = rawModel?.trim().orEmpty().removePrefix("models/").trim()
+            return cleaned.ifBlank { DEFAULT_PRIMARY_MODEL }
         }
     }
 }
